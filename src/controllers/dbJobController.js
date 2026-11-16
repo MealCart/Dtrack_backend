@@ -1,3 +1,4 @@
+const {driverParcelSummary}=require('../services/driverParcelSummaryService');
 const {enrichJobRoutes}=require('../services/jobRouteSummaryService');
 // src/controllers/dbJobController.js
 const { pool } = require('../config/database');
@@ -361,7 +362,10 @@ exports.getDbBookingDetail = async (req, res) => {
     if (!result.rows.length) return res.status(404).json({ success: false, error: 'Booking not found in database' });
     const map = type === 'delivery' ? mapDbJobToBooking : mapDbCollectionToBooking;
     res.set?.('Cache-Control', 'no-store');
-    return res.json({ success: true, source: 'database', data: map((await enrichJobRoutes(result.rows,type,pool))[0]) });
+    const row=(await enrichJobRoutes(result.rows,type,pool))[0];
+    const data=map(row);
+    if(type==='delivery')data.driverScanSummary=await driverParcelSummary(row,pool);
+    return res.json({ success: true, source: 'database', data });
   } catch (error) {
     console.error('Database booking detail failed:', error);
     return res.status(500).json({ success: false, error: 'Failed to load booking from database' });
