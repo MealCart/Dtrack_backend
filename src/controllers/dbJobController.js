@@ -1,3 +1,4 @@
+const {enrichJobRoutes}=require('../services/jobRouteSummaryService');
 // src/controllers/dbJobController.js
 const { pool } = require('../config/database');
 
@@ -65,7 +66,7 @@ function mapDbJobToBooking(row) {
 
     // Scheduling / status
     scheduledDate: row.scheduled_date || '',
-    status: row.status || 'pending', // kept but hidden in UI
+    status: row.status || 'pending',
     createdAt: row.created_at || new Date().toISOString(),
     updatedAt: row.updated_at || row.created_at || new Date().toISOString(),
 
@@ -82,10 +83,14 @@ function mapDbJobToBooking(row) {
 
     // Fields not stored in jobs remain empty; details never query Detrack.
     assignedVehicleId: null,
-    driver: row.completion_driver_id || '',
-    runNumber: '',
-    liveEta: null,
-    etaTime: null,
+    driver: row.route_driver_name || '',
+    driverName: row.route_driver_name || null,
+    routeId: row.route_id || null,
+    routeInfoAvailable: row.route_info_available !== false,
+    liveEtaUpdatedAt: row.live_eta_updated_at || null,
+    runNumber: row.route_id || '',
+    liveEta: row.live_eta || null,
+    etaTime: row.planned_eta || null,
     podTime: row.completion_recorded_at || '',
     podFileUrl: null,
     trackingLink: '',
@@ -163,10 +168,14 @@ function mapDbCollectionToBooking(row) {
 
     // Live-only
     assignedVehicleId: null,
-    driver: '',
-    runNumber: '',
-    liveEta: null,
-    etaTime: null,
+    driver: row.route_driver_name || '',
+    driverName: row.route_driver_name || null,
+    routeId: row.route_id || null,
+    routeInfoAvailable: row.route_info_available !== false,
+    liveEtaUpdatedAt: row.live_eta_updated_at || null,
+    runNumber: row.route_id || '',
+    liveEta: row.live_eta || null,
+    etaTime: row.planned_eta || null,
     podTime: '',
     podFileUrl: null,
     primaryJobStatus: '',
@@ -221,8 +230,9 @@ exports.getDbJobs = async (req, res) => {
       dataParams
     );
 
-    const mapped = dataResult.rows.map(mapDbJobToBooking);
+    const mapped = (await enrichJobRoutes(dataResult.rows,'delivery',pool)).map(mapDbJobToBooking);
     const totalPages = Math.ceil(total / limitNum) || 1;
+    res.set?.('Cache-Control','no-store');
 
     console.log(`✅ [DB] jobs: ${mapped.length} of ${total} (page ${pageNum}/${totalPages})`);
 
@@ -296,8 +306,9 @@ exports.getDbCollections = async (req, res) => {
       dataParams
     );
 
-    const mapped = dataResult.rows.map(mapDbCollectionToBooking);
+    const mapped = (await enrichJobRoutes(dataResult.rows,'collection',pool)).map(mapDbCollectionToBooking);
     const totalPages = Math.ceil(total / limitNum) || 1;
+    res.set?.('Cache-Control','no-store');
 
     console.log(`✅ [DB] collections: ${mapped.length} of ${total} (page ${pageNum}/${totalPages})`);
 
@@ -350,7 +361,7 @@ exports.getDbBookingDetail = async (req, res) => {
     if (!result.rows.length) return res.status(404).json({ success: false, error: 'Booking not found in database' });
     const map = type === 'delivery' ? mapDbJobToBooking : mapDbCollectionToBooking;
     res.set?.('Cache-Control', 'no-store');
-    return res.json({ success: true, source: 'database', data: map(result.rows[0]) });
+    return res.json({ success: true, source: 'database', data: map((await enrichJobRoutes(result.rows,type,pool))[0]) });
   } catch (error) {
     console.error('Database booking detail failed:', error);
     return res.status(500).json({ success: false, error: 'Failed to load booking from database' });
