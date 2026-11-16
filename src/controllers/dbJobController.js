@@ -1,3 +1,4 @@
+const {bookingEvidence,evidenceImage}=require('../services/bookingEvidenceService');
 const {driverParcelSummary}=require('../services/driverParcelSummaryService');
 const {enrichJobRoutes}=require('../services/jobRouteSummaryService');
 // src/controllers/dbJobController.js
@@ -365,9 +366,21 @@ exports.getDbBookingDetail = async (req, res) => {
     const row=(await enrichJobRoutes(result.rows,type,pool))[0];
     const data=map(row);
     if(type==='delivery')data.driverScanSummary=await driverParcelSummary(row,pool);
+    Object.assign(data,await bookingEvidence(row,type,pool,data.driverScanSummary));
     return res.json({ success: true, source: 'database', data });
   } catch (error) {
     console.error('Database booking detail failed:', error);
     return res.status(500).json({ success: false, error: 'Failed to load booking from database' });
   }
+};
+
+exports.getDbBookingMedia=async(req,res)=>{
+ try{
+  const {reference,type,kind}=req.query,index=Number(req.query.index??0);
+  if(!['delivery','collection'].includes(type))return res.status(400).json({success:false,error:'Invalid booking type'});
+  const row=await require('../services/databaseBookingService').find(req,reference,type,pool);
+  const image=await evidenceImage(row,type,kind,index,pool);
+  res.set({'Content-Type':image.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+  return res.send(image.bytes);
+ }catch(error){return res.status(error.status||500).json({success:false,error:error.status?error.message:'Proof image could not be loaded'});}
 };
