@@ -1,7 +1,7 @@
 // src/routes/jobRoutes.js
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const { upload } = require('../middleware/upload');
 const jobController = require('../controllers/jobController');
 const collectionController = require('../controllers/collectionController');
@@ -16,6 +16,7 @@ router.post('/staff/register-parcel', staffParcels.register);
 // ===== DATABASE JOBS =====
 router.get('/db-jobs', jobController.getJobs);
 router.get('/db-jobs/:id', jobController.getJob);
+router.delete('/db-jobs/:id', authorize('admin'), jobController.deleteJob);
 
 // ===== CREATE JOBS =====
 router.post('/create-job', jobController.createJob);

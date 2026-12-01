@@ -60,6 +60,64 @@ exports.cancelJob=handler(async(req,res)=>{
   if(!result.rows.length)throw httpError(409,'Job status changed. Refresh before trying again.');
   return res.json({success:true,source:'database',message:'Job cancelled',data:legacy(result.rows[0])});
 });
+exports.deleteJob = handler(async (req, res) => {
+  const id = req.params.id;
+  if (!/^[1-9]\d*$/.test(id) || Number(id) > 2147483647) {
+    throw httpError(400, 'Invalid job ID');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Keep route writes out of the assignment check and delete transaction.
+    // The route transfer service also locks the route table before source rows.
+    await client.query('LOCK TABLE route_plans IN SHARE MODE');
+    const job = (await client.query(
+      'SELECT id, do_number FROM jobs WHERE id = $1 FOR UPDATE', [id]
+    )).rows[0];
+    if (!job) throw httpError(404, 'Job not found');
+
+    const { rows: routes } = await client.query(`
+      SELECT p.public_id AS reference, to_char(p.plan_date, 'YYYY-MM-DD') AS date
+      FROM route_plans p
+      WHERE p.job_ids && ARRAY[$1, $2]::text[]
+        OR EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(p.stop_arrivals) AS s(stop)
+          WHERE s.stop->>'stopId' = $1
+            OR (
+              COALESCE(s.stop->>'stopId', '') NOT LIKE 'STP-C%'
+              AND COALESCE(s.stop->>'stopId', '') <> '__DEPOT__'
+              AND $2 IN (s.stop->>'stopId', s.stop->>'do_number',
+                         s.stop->>'doNumber', s.stop->>'orderRef')
+            )
+        )
+      ORDER BY p.plan_date, p.public_id`, [`STP-J${job.id}`, job.do_number]);
+
+    if (routes.length) {
+      await client.query('ROLLBACK');
+      const assignments = routes.map(route => `${route.reference} (${route.date})`).join(', ');
+      return res.status(409).json({
+        success: false,
+        code: 'JOB_ASSIGNED_TO_ROUTE',
+        routes,
+        error: `This job is assigned to ${assignments}. Remove the stop in Route Planner and recalculate the route before deleting the job.`,
+      });
+    }
+
+    await client.query('DELETE FROM jobs WHERE id = $1', [job.id]);
+    await client.query('COMMIT');
+    return res.json({ success: true, message: 'Job deleted' });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    if (error.code === '42P01' || error.code === '42501') {
+      throw httpError(503, 'Route assignments could not be verified. Try again once the route database is available.');
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+});
 exports.updateJob=handler(async(req,res)=>{
   const client=await pool.connect();
   try {
@@ -68,6 +126,17 @@ exports.updateJob=handler(async(req,res)=>{
     const input={...req.body};require('../utils/australianPhone').normalizePhoneFields(input);
     const mapping={deliver_to:'recipient_name',recipient_name:'recipient_name',company_name:'customer_company',phone:'recipient_phone',recipient_phone:'recipient_phone',notify_email:'recipient_email',recipient_email:'recipient_email',address:'delivery_address',delivery_address:'delivery_address',postal_code:'postcode',postcode:'postcode',date:'scheduled_date',scheduled_date:'scheduled_date',instructions:'special_instructions',special_instructions:'special_instructions',weight:'weight',contents:'contents',state:'state',city:'city',country:'country',address_1:'address_1',address_2:'address_2',delivery_type:'delivery_type'};
     const values=new Map();for(const[key,column]of Object.entries(mapping))if(input[key]!==undefined)values.set(column,input[key]);
+    if (values.has('recipient_email')) {
+      const email = values.get('recipient_email');
+      if (email !== null && typeof email !== 'string') {
+        throw httpError(400, 'Enter a valid recipient notification email');
+      }
+      const trimmed = email?.trim() ?? '';
+      if (trimmed && (trimmed.length > 254 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(trimmed))) {
+        throw httpError(400, 'Enter a valid recipient notification email');
+      }
+      values.set('recipient_email', trimmed || null);
+    }
     if(values.has('delivery_type'))values.set('delivery_type',require('../utils/bookingType')(values.get('delivery_type')));
     if(input.boxes!==undefined || input.number_of_shipping_labels!==undefined){
       const boxes=Number(input.boxes ?? input.number_of_shipping_labels);if(!Number.isInteger(boxes)||boxes<1||boxes>10000)throw httpError(400,'Invalid box count');
