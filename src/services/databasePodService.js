@@ -36,18 +36,21 @@ async function fetchMedia(value) {
  const chunks=[];let length=0;for await(const chunk of response.body){length+=chunk.length;if(length>max){await response.body?.cancel().catch(()=>{});throw httpError(422,'Completion media exceeds size limit');}chunks.push(Buffer.from(chunk));}
  return Buffer.concat(chunks);
 }
+function metadata(value){if(typeof value==='string'){try{value=JSON.parse(value);}catch{return {};}}return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}
 async function completionRecord(row,type,db){
  if(!['completed','delivered'].includes(String(row.status).toLowerCase()))throw httpError(409,'POD is available only after delivery completion or collection completion');
  const collection=type==='collection',table=collection?'mealcart_collection_completions':'mealcart_delivery_completions',column=collection?'collection_id':'job_id';
  let receipt;
  try{receipt=(await db.query(`SELECT c.*,d.name AS driver_name,(SELECT s->>'offlineRecordedAt' FROM jsonb_array_elements(COALESCE(p.stop_arrivals,'[]'::jsonb)) s WHERE (s->>'seq')::int=c.stop_seq LIMIT 1) AS driver_recorded_at FROM ${table} c LEFT JOIN drivers d ON d.public_id=c.driver_id LEFT JOIN route_plans p ON p.public_id=c.plan_id AND p.created_at::timestamptz=c.plan_created_at WHERE c.${column}=$1 AND c.do_number=$2 ORDER BY c.completed_at DESC LIMIT 1`,[row.id,row.do_number])).rows[0];}
  catch(error){if(error.code!=='42P01')throw error;throw httpError(503,'Driver completion tables are unavailable. Check both backends use the same database and run the completion migrations.');}
- return {...row,pod_type:type,completion_photos:receipt?array(receipt.photos):array(row.completion_photos),completion_signature_url:receipt?.signature_url||row.completion_signature_url,completion_driver_id:receipt?.driver_id||row.completion_driver_id,completion_driver_name:receipt?.driver_name||row.completion_driver_name,completion_recorded_at:receipt?.completed_at||row.completion_recorded_at,completion_performed_at:receipt?.driver_recorded_at||receipt?.completed_at||row.completion_recorded_at,completion_receipt_id:receipt?.id,completion_route_id:receipt?.plan_id,completion_stop_seq:receipt?.stop_seq};
+ return {...row,pod_type:type,completion_metadata:metadata(receipt?.proof_metadata),completion_photos:receipt?array(receipt.photos):array(row.completion_photos),completion_signature_url:receipt?.signature_url||row.completion_signature_url,completion_driver_id:receipt?.driver_id||row.completion_driver_id,completion_driver_name:receipt?.driver_name||row.completion_driver_name,completion_recorded_at:receipt?.completed_at||row.completion_recorded_at,completion_performed_at:receipt?.driver_recorded_at||receipt?.completed_at||row.completion_recorded_at,completion_receipt_id:receipt?.id,completion_route_id:receipt?.plan_id,completion_stop_seq:receipt?.stop_seq};
 }
 async function generate(job) {
  if(!['completed','delivered'].includes(String(job.status).toLowerCase()))throw httpError(409,'POD is available only after delivery completion or collection completion');
  const collection=job.pod_type==='collection',kind=collection?'COLLECTION':'DELIVERY';
- const photos=array(job.completion_photos),signature=job.completion_signature_url;
+ const photos=array(job.completion_photos),signature=job.completion_signature_url,proof=metadata(job.completion_metadata);
+ const customerSignature=proof.signatureRole==='customer',signatureLabel=customerSignature?'Customer signature':'Driver signature (legacy record)';
+ const temperaturePhoto=proof.temperaturePhotoUrl,temperatureLabel=typeof proof.temperatureCelsius==='number'?`${proof.temperatureCelsius} C`:'Not recorded';
  const doc=await PDFDocument.create();doc.setTitle(`Mealcart Proof of ${collection?'Collection':'Delivery'} - ${job.do_number}`);doc.setAuthor('Mealcart');
  doc.registerFontkit(fontkit);const font=await doc.embedFont(regularFont,{subset:true}),bold=await doc.embedFont(boldFont,{subset:true});
  const safe=v=>String(v??'Not recorded').replace(/[^\x20-\x7e]/g,' ');
@@ -66,13 +69,16 @@ async function generate(job) {
  if(job.completion_receipt_id)line('Completion receipt',job.completion_receipt_id);
  if(job.boxes!=null)line('Parcels / boxes',job.boxes);
  if(job.special_instructions)line('Instructions',job.special_instructions);
- line('Evidence',`${photos.length} photo(s); driver signature ${signature?'recorded':'not recorded'}`);
- if(!photos.length&&!signature)line('Historical record','No completion photos or signature were recorded.');
- const evidence=[...photos.map((value,i)=>({value,label:`${collection?'Collection':'Delivery'} photo ${i+1} of ${photos.length}`})),...(signature?[{value:signature,label:'Driver signature'}]:[])];
+ if(customerSignature)line('Signed by customer',proof.recipientName||'Not recorded');
+ if(proof.scanMode==='without_scanning')line('Parcel verification','Completed without parcel scanning');
+ if(temperaturePhoto||proof.temperatureRequired)line('Food temperature',temperatureLabel);
+ line('Evidence',`${photos.length} completion photo(s); ${temperaturePhoto?'temperature photo recorded; ':''}${signatureLabel.toLowerCase()} ${signature?'recorded':'not recorded'}`);
+ if(!photos.length&&!signature&&!temperaturePhoto)line('Historical record','No completion photos or signature were recorded.');
+ const evidence=[...photos.map((value,i)=>({value,label:`${collection?'Collection':'Delivery'} photo ${i+1} of ${photos.length}`})),...(temperaturePhoto?[{value:temperaturePhoto,label:`Food temperature - ${temperatureLabel}`}]:[]),...(signature?[{value:signature,label:signatureLabel}]:[])];
  for(const item of evidence){const bytes=await fetchMedia(item.value);if(!bytes)throw httpError(422,'Stored completion evidence is missing a media URL');let image;try{image=await doc.embedJpg(bytes);}catch{try{image=await doc.embedPng(bytes);}catch{throw httpError(422,'Completion evidence must be JPEG or PNG');}}
   newPage(item.label.toUpperCase());page.drawText(safe(job.do_number),{x:40,y:720,size:11,font:bold});const scale=Math.min(515/image.width,620/image.height);const w=image.width*scale,h=image.height*scale;page.drawImage(image,{x:(595-w)/2,y:70+(620-h)/2,width:w,height:h});
  }
- const pages=doc.getPages();for(let i=0;i<pages.length;i++){pages[i].drawText('Mealcart | Stored driver completion evidence',{x:40,y:28,size:8,font,color:grey});pages[i].drawText(`${i+1} / ${pages.length}`,{x:520,y:28,size:8,font,color:grey});}
+ const pages=doc.getPages();for(let i=0;i<pages.length;i++){pages[i].drawText('Mealcart | Stored completion evidence',{x:40,y:28,size:8,font,color:grey});pages[i].drawText(`${i+1} / ${pages.length}`,{x:520,y:28,size:8,font,color:grey});}
  return Buffer.from(await doc.save());
 }
 module.exports={generate,completionRecord,mediaUrl,fetchMedia};

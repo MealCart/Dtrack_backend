@@ -16,3 +16,10 @@ for(const type of ['delivery','collection'])test(type+' POD reads the owned sour
 test('older frontend collection references fall back only after owned delivery lookup misses',async()=>{const h=load(async sql=>({rows:sql.includes('FROM jobs')?[]:sql.includes('FROM collections')?[{id:45,do_number:'COL45',status:'completed'}]:[]}));const r=response();await h.controller().downloadPod({user:{id:23,role:'customer'},params:{doNumber:'COL45'},query:{}},r);assert.equal(r.code,200);assert.match(h.calls[1].sql,/FROM collections/);assert.match(h.calls[1].sql,/user_id = \$2/);});
 test('foreign or missing collection returns 404 without receipt/media access',async()=>{const h=load();const r=response();await h.controller().generatePod({user:{id:23,role:'customer'},params:{doNumber:'PRIVATE'},query:{type:'collection'}},r);assert.equal(r.code,404);assert.equal(h.calls.length,1);assert.deepEqual(h.calls[0].params,['PRIVATE',23]);assert.equal(h.downloads.length,0);});
 test('pending booking cannot generate completion PDF',async()=>{const h=load(async()=>({rows:[{id:1,status:'pending'}]}));const r=response();await h.controller().generatePod({user:{id:23,role:'customer'},params:{doNumber:'P1'},query:{type:'delivery'}},r);assert.equal(r.code,409);assert.equal(h.calls.length,1);});
+
+test('customer POD includes separate temperature evidence and signature pages',async()=>{
+ const receipt={id:'r',photos:['/api/proof-files/'+id],signature_url:'/api/proof-files/'+id,proof_metadata:{recipientName:'Customer Test',signatureRole:'customer',scanMode:'without_scanning',temperatureCelsius:3.5,temperaturePhotoUrl:'/api/proof-files/'+id}};
+ const h=load(async()=>({rows:[receipt]})),record=await h.pod().completionRecord({id:1,do_number:'TEMP-1',status:'completed'},'delivery',{query:async()=>({rows:[receipt]})});
+ assert.equal(record.completion_metadata.recipientName,'Customer Test');assert.equal(record.completion_metadata.temperatureCelsius,3.5);
+ const pdf=await require('pdf-lib').PDFDocument.load(await h.pod().generate(record));assert.equal(pdf.getPageCount(),4);assert.equal(h.downloads.length,3);
+});
