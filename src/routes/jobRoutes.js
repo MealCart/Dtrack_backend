@@ -60,6 +60,7 @@ router.put('/jobs/:doNumber/cancel', jobController.cancelJob);
 // ===== 👇 NEW: UPDATE JOB =====
 // Update a job (address, recipient, instructions, etc.)
 router.put('/jobs/:doNumber', jobController.updateJob);
+router.delete('/jobs/:doNumber', jobController.deleteJob);
 
 
 router.get('/db-booking-media', dbJobController.getDbBookingMedia);

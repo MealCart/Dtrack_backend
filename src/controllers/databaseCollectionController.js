@@ -17,12 +17,8 @@ exports.updateCollectionStatus=handler(async(req,res)=>{
  const result=await pool.query(`UPDATE collections SET status=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2${where} RETURNING *`,params);
  if(!result.rows.length)throw httpError(404,'Collection not found');return res.json({success:true,source:'database',do_number:row.do_number,status:req.body.status,data:result.rows[0]});
 });
-exports.deleteCollection=handler(async(req,res)=>{
- const row=await find(req,req.params.do_number,'collection');
- if(['completed','in_progress'].includes(row.status))throw httpError(409,'Active or completed collections cannot be deleted');
- const params=[row.id],where=scope(req,params);const result=await pool.query(`DELETE FROM collections WHERE id=$1${where} AND status NOT IN ('completed','in_progress') RETURNING id`,params);
- if(!result.rows.length)throw httpError(409,'Collection status changed. Refresh before trying again.');return res.json({success:true,source:'database',message:'Collection deleted'});
-});
+// The legacy collection endpoint must enforce the same route protection.
+exports.deleteCollection=handler(async(req,res)=>res.json(await require('../services/bookingMutationService').deleteBooking(req,req.params.do_number,'collection')));
 exports.getCollectionStats=handler(async(req,res)=>{
  const params=[],where=scope(req,params);const row=(await pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER(WHERE status='pending')::int AS pending, COUNT(*) FILTER(WHERE status='in_progress')::int AS in_progress, COUNT(*) FILTER(WHERE status='completed')::int AS completed, COUNT(*) FILTER(WHERE status='cancelled')::int AS cancelled FROM collections WHERE true${where}`,params)).rows[0];return res.json({success:true,source:'database',stats:row});
 });
