@@ -1,8 +1,4 @@
-const { PDFDocument, rgb } = require('pdf-lib');
-const fontkit=require('@pdf-lib/fontkit');
-const fs=require('fs'),path=require('path');
-const regularFont=fs.readFileSync(path.join(__dirname,'../../assets/fonts/DejaVuSans.ttf'));
-const boldFont=fs.readFileSync(path.join(__dirname,'../../assets/fonts/DejaVuSans-Bold.ttf'));
+const {renderPod}=require('./podLayout');
 const { createHmac } = require('crypto');
 const { array, httpError } = require('./databaseBookingService');
 function mediaUrl(value) {
@@ -47,38 +43,11 @@ async function completionRecord(row,type,db){
 }
 async function generate(job) {
  if(!['completed','delivered'].includes(String(job.status).toLowerCase()))throw httpError(409,'POD is available only after delivery completion or collection completion');
- const collection=job.pod_type==='collection',kind=collection?'COLLECTION':'DELIVERY';
- const photos=array(job.completion_photos),signature=job.completion_signature_url,proof=metadata(job.completion_metadata);
- const customerSignature=proof.signatureRole==='customer',signatureLabel=customerSignature?'Customer signature':'Driver signature (legacy record)';
- const temperaturePhoto=proof.temperaturePhotoUrl,temperatureLabel=typeof proof.temperatureCelsius==='number'?`${proof.temperatureCelsius} C`:'Not recorded';
- const doc=await PDFDocument.create();doc.setTitle(`Mealcart Proof of ${collection?'Collection':'Delivery'} - ${job.do_number}`);doc.setAuthor('Mealcart');
- doc.registerFontkit(fontkit);const font=await doc.embedFont(regularFont,{subset:true}),bold=await doc.embedFont(boldFont,{subset:true});
- const safe=v=>String(v??'Not recorded').replace(/[^\x20-\x7e]/g,' ');
- const blue=rgb(0.02,0.28,0.38),grey=rgb(.35,.4,.44);
- let page,y;
- function newPage(title){page=doc.addPage([595,842]);page.drawRectangle({x:0,y:750,width:595,height:92,color:blue});page.drawText('MEALCART',{x:40,y:804,size:12,font:bold,color:rgb(1,1,1)});page.drawText(title,{x:40,y:774,size:18,font:bold,color:rgb(1,1,1)});y=720;}
- function wrap(text,size,width){const result=[];let current='';for(const token of safe(text).split(/\s+/)){let word=token;while(font.widthOfTextAtSize(word,size)>width){let n=1;while(n<word.length&&font.widthOfTextAtSize(word.slice(0,n+1),size)<=width)n++;if(current){result.push(current);current='';}result.push(word.slice(0,n));word=word.slice(n);}const next=current?current+' '+word:word;if(font.widthOfTextAtSize(next,size)>width&&current){result.push(current);current=word;}else current=next;}if(current)result.push(current);return result.length?result:['Not recorded'];}
- function line(label,value){const lines=wrap(value,11,360),height=Math.max(30,lines.length*15+12);if(y-height<65)newPage(`PROOF OF ${kind} - DETAILS`);page.drawText(label.toUpperCase(),{x:40,y,size:8,font:bold,color:grey});for(let i=0;i<lines.length;i++)page.drawText(lines[i],{x:185,y:y-i*15,size:11,font});y-=height;}
- function date(value,dateOnly=false){if(!value)return 'Not recorded';if(dateOnly)return value instanceof Date?value.toISOString().slice(0,10):String(value).slice(0,10);const d=new Date(value);return Number.isNaN(d.getTime())?safe(value):new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Melbourne',dateStyle:'medium',timeStyle:'long'}).format(d);}
- newPage(`PROOF OF ${kind}`);
- line('Reference',job.do_number);line(collection?'Collected from':'Recipient',job.recipient_name||job.customer_name);line('Company',job.recipient_company||job.customer_company);
- line(collection?'Collection address':'Delivery address',[collection?job.collection_address:job.delivery_address,job.city,job.state,job.postcode,job.country].filter(Boolean).join(', '));
- line('Phone',job.recipient_phone||job.phone);if(job.recipient_email)line('Email',job.recipient_email);
- line('Scheduled date',date(job.scheduled_date,true));line('Status',job.status);line('Completed at',date(job.completion_performed_at||job.completion_recorded_at));if(job.completion_performed_at&&date(job.completion_performed_at)!==date(job.completion_recorded_at))line('Server confirmed at',date(job.completion_recorded_at));line('Time zone','Australia/Melbourne');line('Driver',job.completion_driver_name||'Not recorded');line('Driver ID',job.completion_driver_id||'Not recorded');
- if(job.completion_route_id)line('Route / Stop',`${job.completion_route_id} / ${job.completion_stop_seq}`);
- if(job.completion_receipt_id)line('Completion receipt',job.completion_receipt_id);
- if(job.boxes!=null)line('Parcels / boxes',job.boxes);
- if(job.special_instructions)line('Instructions',job.special_instructions);
- if(customerSignature)line('Signed by customer',proof.recipientName||'Not recorded');
- if(proof.scanMode==='without_scanning')line('Parcel verification','Completed without parcel scanning');
- if(temperaturePhoto||proof.temperatureRequired)line('Food temperature',temperatureLabel);
- line('Evidence',`${photos.length} completion photo(s); ${temperaturePhoto?'temperature photo recorded; ':''}${signatureLabel.toLowerCase()} ${signature?'recorded':'not recorded'}`);
- if(!photos.length&&!signature&&!temperaturePhoto)line('Historical record','No completion photos or signature were recorded.');
- const evidence=[...photos.map((value,i)=>({value,label:`${collection?'Collection':'Delivery'} photo ${i+1} of ${photos.length}`})),...(temperaturePhoto?[{value:temperaturePhoto,label:`Food temperature - ${temperatureLabel}`}]:[]),...(signature?[{value:signature,label:signatureLabel}]:[])];
- for(const item of evidence){const bytes=await fetchMedia(item.value);if(!bytes)throw httpError(422,'Stored completion evidence is missing a media URL');let image;try{image=await doc.embedJpg(bytes);}catch{try{image=await doc.embedPng(bytes);}catch{throw httpError(422,'Completion evidence must be JPEG or PNG');}}
-  newPage(item.label.toUpperCase());page.drawText(safe(job.do_number),{x:40,y:720,size:11,font:bold});const scale=Math.min(515/image.width,620/image.height);const w=image.width*scale,h=image.height*scale;page.drawImage(image,{x:(595-w)/2,y:70+(620-h)/2,width:w,height:h});
- }
- const pages=doc.getPages();for(let i=0;i<pages.length;i++){pages[i].drawText('Mealcart | Stored completion evidence',{x:40,y:28,size:8,font,color:grey});pages[i].drawText(`${i+1} / ${pages.length}`,{x:520,y:28,size:8,font,color:grey});}
- return Buffer.from(await doc.save());
+ const proof=metadata(job.completion_metadata),items=array(job.completion_photos).map((value,index)=>({value,kind:'photo',index}));
+ if(proof.temperaturePhotoUrl)items.push({value:proof.temperaturePhotoUrl,kind:'temperature',index:0});
+ if(job.completion_signature_url)items.push({value:job.completion_signature_url,kind:'signature',index:0});
+ const media=[];
+ for(const item of items){const bytes=await fetchMedia(item.value);if(!bytes)throw httpError(422,'Stored completion evidence is missing a media URL');media.push({...item,bytes});}
+ return renderPod({...job,completion_metadata:proof},media);
 }
 module.exports={generate,completionRecord,mediaUrl,fetchMedia};
