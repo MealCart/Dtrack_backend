@@ -52,10 +52,10 @@ async function renderPod(job,media){
    y+=height+16;continued=true;if(left.length||rightRows.length)next();
   }
  }
- function section(title,value){
+ function section(title,value,warning=false){
   const lines=wrap(value,9,INNER-30);let continued=false;
   while(lines.length){ensure(Math.min(88,39+lines.length*13));const take=Math.max(1,Math.floor((BOTTOM-y-45)/13));const chunk=lines.splice(0,take);const h=39+chunk.length*13;
-   rect(MARGIN,y,INNER,h,C.pale);text(title.toUpperCase()+(continued?' / CONTINUED':''),MARGIN+15,y+11,7,bold,C.blue);
+   rect(MARGIN,y,INNER,h,warning?C.amberBg:C.pale);text(title.toUpperCase()+(continued?' / CONTINUED':''),MARGIN+15,y+11,7,bold,warning?C.amber:C.blue);
    chunk.forEach((line,i)=>text(line,MARGIN+15,y+28+i*13,9));y+=h+16;continued=true;
   }
  }
@@ -86,6 +86,16 @@ async function renderPod(job,media){
  if(job.completion_route_id)detail('Route / stop',`${job.completion_route_id} / ${job.completion_stop_seq??'Not recorded'}`);
  if(job.boxes!=null)detail('Parcels / boxes',job.boxes);if(job.weight!=null)detail('Weight (kg)',job.weight);
  pairedCards(collection?'Collected from':'Delivery to',left,'Shipment & route',rightRows);
+ const location=proof.deliveryLocation;
+ if(location){
+  const coords=p=>p&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)?`${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}`:'Not recorded';
+  const rows=[location.status==='outside_radius'?'WARNING: COMPLETED OUTSIDE THE DELIVERY RADIUS':location.detail||'Delivery location could not be verified.',`Delivered latitude / longitude: ${coords(location.actual)}`,`Address latitude / longitude: ${coords(location.expected)}`,`Distance from address: ${location.distanceMetres===null?'Not verified':location.distanceMetres+' metres'} | Allowed radius: ${location.radiusMetres} metres`];
+  if(location.actual){rows.push(`GPS accuracy: ${location.actual.accuracyMeters===null?'Unknown':location.actual.accuracyMeters+' metres'}`);rows.push(`GPS captured: ${date(location.actual.capturedAt,true)} (${zone})`);}
+  if(location.warningAcknowledged)rows.push('The driver acknowledged the location warning and chose to complete.');
+  section('Delivery location',rows.join('\n'),location.status!=='within_radius');
+ }
+ if(proof.deliveryNote)section('Driver delivery note',proof.deliveryNote);
+
  const handoverWidth=temperature||proof.temperatureRequired?INNER-178:INNER;
  const nameLines=isCustomer?wrap(proof.recipientName||'Name not recorded',10,handoverWidth-30,bold):[];
  const signatureHeight=132+Math.max(0,nameLines.length-1)*14;
