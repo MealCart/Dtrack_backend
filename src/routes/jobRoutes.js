@@ -8,6 +8,7 @@ const collectionController = require('../controllers/collectionController');
 const dbJobController = require('../controllers/dbJobController');
 // All routes require authentication
 router.use(authenticate);
+router.get('/booking-route/:doNumber', require('../controllers/bookingRouteController').details);
 
 const staffParcels = require('../controllers/staffParcelController');
 router.get('/staff/parcel-customers', staffParcels.customers);
