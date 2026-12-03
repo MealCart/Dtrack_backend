@@ -125,16 +125,14 @@ exports.getDashboardStats = async (req, res) => {
     var totalJobs = jobs.length;
     var totalBoxes = 0;
     var customerSet = {};
-    var today = new Date();
-    today.setHours(0, 0, 0, 0);
-    var todayStr = today.toISOString().split('T')[0];
+    var todayStr = new Intl.DateTimeFormat('en-CA', {timeZone: process.env.DELIVERY_TIMEZONE || 'Australia/Melbourne',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     var todayJobs = [];
     var jobsByDateMap = {};
 
     for (var i = 0; i < jobs.length; i++) {
       var job = jobs[i];
       var boxes = parseInt(job.boxes) || 1;
-      var scheduledDate = job.scheduled_date;
+      var scheduledDate = require('../services/jobRouteSummaryService').dateOnly(job.scheduled_date);
       var customerName = job.customer_name || job.recipient_name || 'Unknown';
 
       totalBoxes += boxes;
