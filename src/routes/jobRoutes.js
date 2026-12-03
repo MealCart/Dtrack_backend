@@ -37,6 +37,10 @@ router.get('/jobs/:id', jobController.getDetrackJob);
 router.get('/job-by-barcode', jobController.getJobByBarcode);
 router.get('/job-by-donumber', jobController.getJobByDoNumber);
 
+const failureReports=require('../controllers/failureReportController');
+router.get('/failure-report/:doNumber',failureReports.details);
+router.get('/download-failure-report/:doNumber',failureReports.download);
+
 // ===== DOWNLOAD / GENERATE POD =====
 router.get('/download-pod/:doNumber', jobController.downloadPod);
 router.get('/generate-pod/:doNumber', jobController.generatePod);

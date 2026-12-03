@@ -1,0 +1,5 @@
+const {pool,find,handler,httpError}=require('../services/databaseBookingService');
+const {failureRecord,publicReport,generateFailureReport}=require('../services/failureReportService');
+async function authorizedRecord(req){const type=req.query.type||'delivery';if(!['delivery','collection'].includes(type))throw httpError(400,'Report type must be delivery or collection');const row=await find(req,req.params.doNumber,type);return failureRecord(row,type,pool);}
+exports.details=handler(async(req,res)=>{const record=await authorizedRecord(req);res.setHeader('Cache-Control','no-store');return res.json({success:true,data:publicReport(record)});});
+exports.download=handler(async(req,res)=>{const record=await authorizedRecord(req),pdf=await generateFailureReport(record),name=record.pod_type==='collection'?'Collection':'Delivery';res.setHeader('Content-Type','application/pdf');res.setHeader('Content-Disposition',`attachment; filename="Failed_${name}_Report_${record.do_number.replace(/[^A-Za-z0-9._-]/g,'_')}.pdf"`);res.setHeader('Cache-Control','no-store');return res.send(pdf);});
