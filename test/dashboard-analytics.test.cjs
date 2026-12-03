@@ -10,3 +10,14 @@ test('existing dashboard correctly counts PostgreSQL Date objects as today in Me
  vm.runInNewContext(fs.readFileSync('src/controllers/jobController.js','utf8'),{module:m,exports:m.exports,require:id=>id==='../config/database'?{pool:{query:async()=>({rows:[row]})}}:id==='../services/jobRouteSummaryService'?require('../src/services/jobRouteSummaryService'):id==='../services/bulkBookingService'?{upload:()=>()=>{}}:{},Date:FixedDate,Intl,process:{env:{DELIVERY_TIMEZONE:'Australia/Melbourne'}},console:{log(){},error(){}}});
  let body;await m.exports.getDashboardStats({user:{id:23,role:'customer'}},{json:value=>body=value,status(){return this;}});assert.equal(body.data.stats.todayJobs,1);assert.equal(body.data.jobsByDate[0].date,'2026-12-03');
 });
+test('analytics supports real collection schema without a boxes column',async()=>{
+ const service=load(),calls=[];
+ const db={query:async(sql,args)=>{calls.push(sql);if(sql.includes('FROM collections')){if(/scheduled_date,boxes FROM collections/.test(sql))throw Object.assign(Error('column boxes does not exist'),{code:'42703'});assert.match(sql,/0::integer AS boxes/);return {rows:[{id:2,status:'pending',scheduled_date:'2026-12-03',boxes:0}]};}if(sql.includes('FROM jobs'))return {rows:[{id:1,status:'completed',scheduled_date:'2026-12-03',boxes:3}]};return {rows:[]};}};
+ const data=await service.dashboardAnalytics({user:{id:23,role:'customer'}},db,new Date('2026-12-03T01:00:00Z'));assert.equal(data.periods.all.total,2);assert.equal(data.periods.all.collection,1);assert.equal(data.periods.all.boxes,3);assert.equal(data.periods.all.completed,1);
+});
+test('missing optional route schema recovers the transaction before reading collections',async()=>{
+ const m={exports:{}},calls=[];let aborted=false;
+ vm.runInNewContext(fs.readFileSync('src/services/dashboardAnalyticsService.js','utf8'),{module:m,exports:m.exports,require:id=>id==='./databaseBookingService'?{scope:()=>''}:{dateOnly:v=>String(v).slice(0,10),enrichJobRoutes:async(rows)=>{aborted=true;return rows.map(r=>({...r,route_info_available:false}));}},Date,Intl,Math,Number,String,Array,process:{env:{DELIVERY_TIMEZONE:'Australia/Melbourne'}}});
+ const db={query:async(sql)=>{calls.push(sql);if(sql.startsWith('ROLLBACK TO')){aborted=false;return {rows:[]};}if(aborted)throw Object.assign(Error('transaction aborted'),{code:'25P02'});if(sql.includes('FROM jobs'))return {rows:[{id:1,status:'failed',scheduled_date:'2026-12-03',boxes:2}]};if(sql.includes('FROM collections'))return {rows:[{id:2,status:'pending',scheduled_date:'2026-12-03',boxes:0}]};return {rows:[]};}};
+ const result=await m.exports.dashboardAnalytics({user:{role:'admin'}},db,new Date('2026-12-03T01:00:00Z'));assert.equal(result.periods.all.total,2);assert.equal(result.periods.all.failed,1);assert.equal(result.routeStatusAvailable,false);assert(calls.includes('ROLLBACK TO SAVEPOINT dashboard_route_status'));assert.equal(aborted,false);
+});

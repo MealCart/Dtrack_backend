@@ -13,8 +13,26 @@ function aggregate(rows,now=new Date()){
 async function dashboardAnalytics(req,db,now=new Date()){
  const args=[],where=scope(req,args),rows=[];
  for(const type of ['delivery','collection']){
-  const source=(await db.query(`SELECT id,status,scheduled_date,boxes FROM ${type==='delivery'?'jobs':'collections'} WHERE true${where}`,args)).rows;
-  rows.push(...(await enrichJobRoutes(source,type,db,now)).map(row=>({...row,type})));
+  // Collection records do not store parcel quantities. Do not select a nonexistent
+  // boxes column or invent a parcel quantity for those jobs.
+  const quantity=type==='delivery'?'boxes':'0::integer AS boxes';
+  const source=(await db.query(`SELECT id,status,scheduled_date,${quantity} FROM ${type==='delivery'?'jobs':'collections'} WHERE true${where}`,args)).rows;
+  let enriched=source;
+  if(source.length){
+   // Optional route tables may be unavailable on an older database. PostgreSQL
+   // leaves an explicit transaction aborted even if the helper catches 42P01.
+   await db.query('SAVEPOINT dashboard_route_status');
+   try {
+    enriched=await enrichJobRoutes(source,type,db,now);
+    await db.query('RELEASE SAVEPOINT dashboard_route_status');
+   } catch(error) {
+    await db.query('ROLLBACK TO SAVEPOINT dashboard_route_status');
+    await db.query('RELEASE SAVEPOINT dashboard_route_status');
+    if(!['42P01','42703','25P02'].includes(error.code))throw error;
+    enriched=source.map(row=>({...row,route_info_available:false}));
+   }
+  }
+  rows.push(...enriched.map(row=>({...row,type})));
  }
  return aggregate(rows,now);
 }
