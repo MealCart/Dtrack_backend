@@ -82,6 +82,8 @@ class Job {
     const hasLocation = jobData.latitude != null && jobData.longitude != null;
     const locationColumns = hasLocation ? ', latitude, longitude, geocode_status, geocoded_at, geocoded_address' : '';
     const locationPlaceholders = hasLocation ? ', $31, $32, $33, $34, $35' : '';
+    const originColumn = jobData.booking_origin === 'shopify' ? ', booking_origin' : '';
+    const originPlaceholder = originColumn ? `, $${hasLocation ? 36 : 31}` : '';
     const query = `
       INSERT INTO jobs (
         do_number, customer_name, customer_company, phone,
@@ -90,11 +92,11 @@ class Job {
         special_instructions, barcodes, detrack_id, source,
         group_name, pickup_address, user_id, group_id,
         state, city, country, address_1, address_2,
-        created_at, updated_at, recipient_email, delivery_type${locationColumns}
+        created_at, updated_at, recipient_email, delivery_type${locationColumns}${originColumn}
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
         $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-        $21, $22, $23, $24, $25, $26, $27, $28, $29, $30${locationPlaceholders}
+        $21, $22, $23, $24, $25, $26, $27, $28, $29, $30${locationPlaceholders}${originPlaceholder}
       )
       RETURNING id, user_id${hasLocation ? ', latitude, longitude' : ''}
     `;
@@ -130,7 +132,8 @@ class Job {
       new Date().toISOString(),
       jobData.recipient_email ?? null,
       require('../utils/bookingType')(jobData.delivery_type),
-      ...(hasLocation ? [jobData.latitude, jobData.longitude, 'success', jobData.geocoded_at, jobData.geocoded_address] : [])
+      ...(hasLocation ? [jobData.latitude, jobData.longitude, 'success', jobData.geocoded_at, jobData.geocoded_address] : []),
+      ...(originColumn ? ['shopify'] : [])
     ]);
     
     if (result.rows[0]?.id == null) {

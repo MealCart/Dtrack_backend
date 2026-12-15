@@ -6,6 +6,13 @@ Object.assign(exports, require('./databaseJobController'));
 exports.createJob = async (req, res) => {
   try {
     const jobData = req.body;
+    const shopify = req.bookingOrigin === 'shopify';
+    if(shopify){
+      jobData.validate_suburb=true; jobData.require_location_choice=true;
+      if(jobData.location_choice?.mode!=='pin')return res.status(400).json({error:'Confirm the delivery location on the map.'});
+      require('../services/manifestValidationService').assertManifestDateAllowed(String(jobData.date||''));
+      if(!Number.isInteger(jobData.boxes)||jobData.boxes<1||jobData.boxes>500)return res.status(400).json({error:'Boxes must be a whole number between 1 and 500.'});
+    }
     if (jobData.validate_suburb === true || jobData.suburb !== undefined) await require('../services/selectedSuburbService').assertSelectedSuburb(jobData, "postal_code", "date");
     try { require('../utils/australianPhone').normalizePhoneFields(jobData); } catch (error) { return res.status(400).json({ error: error.message }); }
     const bookingLocation = (jobData.require_location_choice || jobData.location_choice !== undefined)
@@ -37,7 +44,8 @@ exports.createJob = async (req, res) => {
         special_instructions: jobData.instructions || '',
         barcodes: barcodes,
         detrack_id: null,
-        source: 'customer',
+        source: shopify ? 'shopify' : 'customer',
+        booking_origin: shopify ? 'shopify' : 'portal',
         group_name: null,
         group_id: null,
         pickup_address: jobData.pickup_address || '',

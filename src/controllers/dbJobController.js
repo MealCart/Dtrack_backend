@@ -38,6 +38,7 @@ function mapDbJobToBooking(row) {
     deliveryType: row.delivery_type || null,
     delivery_type: row.delivery_type || null,
     source: row.source || 'customer',
+    booking_origin: row.booking_origin || (row.source==='shopify'?'shopify':'portal'),
 
     // Customer / recipient
     customerName: row.recipient_name || row.customer_name || 'Unknown',
@@ -128,6 +129,7 @@ function mapDbCollectionToBooking(row) {
     collectionType: row.collection_type || null,
     collection_type: row.collection_type || null,
     source: row.source || 'customer',
+    booking_origin: row.booking_origin || (row.source==='shopify'?'shopify':'portal'),
 
     customerName: row.recipient_name || 'Unknown',
     customerCompany: row.recipient_company || '',

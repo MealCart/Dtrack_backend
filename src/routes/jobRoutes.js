@@ -21,6 +21,7 @@ router.get('/db-jobs/:id', jobController.getJob);
 router.delete('/db-jobs/:id', authorize('admin'), jobController.deleteJob);
 
 // ===== CREATE JOBS =====
+router.post('/shopify/bookings', (req,res,next)=>{req.bookingOrigin='shopify';next();}, jobController.createJob);
 router.post('/create-job', jobController.createJob);
 // Authenticated, non-writing review endpoints; never fall back to a save endpoint.
 router.post('/review-delivery-manifest', upload.single('file'), require('../services/bulkBookingService').upload(false, true));

@@ -457,7 +457,7 @@ exports.resetPassword = async (req, res) => {
 
 // ===== SHOPIFY APP LOGIN =====
 // Separate endpoint specifically for the Shopify embedded app.
-// Returns only the group info + prefix needed by the Shopify app.
+// Uses direct customer ownership; no customer group membership is required.
 exports.shopifyLogin = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -490,18 +490,10 @@ exports.shopifyLogin = async (req, res) => {
     // 4. Shopify-specific restriction:
     //    Only customers (merchants linked to a group) can use the Shopify app.
     //    Staff/admin accounts should use the main platform login.
-    if (user.role !== 'customer') {
+    if (!['customer','admin','staff'].includes(user.role)) {
       return res.status(403).json({ 
         success: false,
         error: 'This account is not enabled for the Shopify app. Please use the main platform.' 
-      });
-    }
-
-    // 5. Group must exist
-    if (!user.group_id) {
-      return res.status(403).json({ 
-        success: false,
-        error: 'No group linked to this account. Contact your administrator.' 
       });
     }
 
@@ -532,8 +524,6 @@ exports.shopifyLogin = async (req, res) => {
 
     console.log('✅ Shopify app login:', {
       email: user.email,
-      group_id: user.group_id,
-      group_name: user.group_name,
       prefix: user.prefix,
     });
 
@@ -546,8 +536,9 @@ exports.shopifyLogin = async (req, res) => {
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
-        groupId: user.group_id,
-        groupName: user.group_name,
+        role: user.role,
+        companyName: user.company_name,
+        customerId: user.role==='customer'?user.id:null,
         prefix: user.prefix || 'DO',
       },
     });
