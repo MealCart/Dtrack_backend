@@ -1,0 +1,3 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {assertManifestDateAllowed:check}=require('../src/services/manifestValidationService');
+test('bulk dates use Melbourne calendar and reject invalid/past dates and next-day bookings after cutoff',()=>{const before=new Date('2026-12-15T04:59:00Z'),after=new Date('2026-12-15T05:01:00Z');assert.doesNotThrow(()=>check('2026-12-16',before));assert.doesNotThrow(()=>check('2026-12-16',new Date('2026-12-15T05:00:00Z')));assert.throws(()=>check('2026-12-16',after),/cutoff/);assert.doesNotThrow(()=>check('2026-12-15',after));assert.doesNotThrow(()=>check('2026-12-17',after));for(const d of ['2026-12-14','2026-02-30','','not-a-date'])assert.throws(()=>check(d,after));});

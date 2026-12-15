@@ -50,13 +50,13 @@ class Job {
   }
 
   // ===== CHECK MULTIPLE DO NUMBERS =====
-  static async checkDoNumbersExists(doNumbers) {
+  static async checkDoNumbersExists(doNumbers, executor = pool) {
     if (!doNumbers || doNumbers.length === 0) return {};
     
     const placeholders = doNumbers.map((_, i) => `$${i + 1}`).join(',');
     const query = `SELECT do_number FROM jobs WHERE do_number IN (${placeholders})`;
     
-    const result = await pool.query(query, doNumbers);
+    const result = await executor.query(query, doNumbers);
     
     const existsMap = {};
     doNumbers.forEach(doNumber => {
@@ -68,7 +68,7 @@ class Job {
 
   // ===== CREATE JOB =====
   // ✅ CHANGED: now persists country, address_1, address_2
-  static async create(jobData) {
+  static async create(jobData, executor = pool) {
     require('../utils/australianPhone').normalizePhoneFields(jobData);
     const {
       do_number, customer_name, customer_company, phone,
@@ -99,7 +99,7 @@ class Job {
       RETURNING id, user_id${hasLocation ? ', latitude, longitude' : ''}
     `;
     
-    const result = await pool.query(query, [
+    const result = await executor.query(query, [
       do_number,
       customer_name,
       customer_company,

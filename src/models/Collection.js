@@ -49,13 +49,13 @@ class Collection {
   }
 
   // ===== CHECK MULTIPLE DO NUMBERS =====
-  static async checkDoNumbersExists(doNumbers) {
+  static async checkDoNumbersExists(doNumbers, executor = pool) {
     if (!doNumbers || doNumbers.length === 0) return {};
     
     const placeholders = doNumbers.map((_, i) => `$${i + 1}`).join(',');
     const query = `SELECT do_number FROM collections WHERE do_number IN (${placeholders})`;
     
-    const result = await pool.query(query, doNumbers);
+    const result = await executor.query(query, doNumbers);
     
     const existsMap = {};
     doNumbers.forEach(doNumber => {
@@ -65,7 +65,7 @@ class Collection {
     return existsMap;
   }
 
-  static async create(collectionData) {
+  static async create(collectionData, executor = pool) {
     require('../utils/australianPhone').normalizePhoneFields(collectionData);
     collectionData.collection_type = require('../utils/bookingType')(collectionData.collection_type);
     const {
@@ -89,7 +89,7 @@ class Collection {
       RETURNING id, user_id${hasLocation ? ', latitude, longitude' : ''}
     `;
     
-    const result = await pool.query(query, [
+    const result = await executor.query(query, [
       do_number, recipient_name, recipient_company, collection_address,
       postcode, city, state, country, recipient_phone, special_instructions,
       scheduled_date, time_window, collection_type, group_id, group_name,

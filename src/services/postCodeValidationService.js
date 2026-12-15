@@ -34,7 +34,7 @@ class PostCodeValidationService {
     }
   }
 
-  static async validatePostCode(postCode, date, selectedSuburb) {
+  static async validatePostCode(postCode, date, selectedSuburb, executor = pool) {
     const strict = selectedSuburb !== undefined;
     const suburb = typeof selectedSuburb === "string" ? selectedSuburb.trim() : "";
     if (strict && (!suburb || suburb.length>200 || !/^\d{4}$/.test(String(postCode)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || isNaN(new Date(date).getTime()) || new Date(date).toISOString().slice(0,10)!==date)) return {isValid:false,region:"unknown",postCode,suburb,requestedDate:date,message:"Select a valid postcode, suburb and date."};
@@ -64,7 +64,7 @@ class PostCodeValidationService {
     console.log(`📅 Date: ${dateStr}, Day: ${dayName} (${dayOfWeek})`);
 
     // Step 1: Check if post code exists in main schedule
-    const mainScheduleResult = await pool.query(
+    const mainScheduleResult = await executor.query(
       `SELECT post_code,string_agg(suburb_town, ', ' ORDER BY suburb_town) AS suburb_town,string_agg(DISTINCT run, ', ') AS run,bool_or(mon) AS mon,bool_or(tue) AS tue,bool_or(wed) AS wed,bool_or(thu) AS thu,bool_or(fri) AS fri,bool_or(sat) AS sat,bool_or(sun) AS sun FROM mealcart_postcode_suburbs WHERE post_code = $1 ${strict ? 'AND lower(btrim(suburb_town))=lower(btrim($2))' : ''} GROUP BY post_code`,
       strict ? [postCode,suburb] : [postCode]
     );
@@ -147,7 +147,7 @@ class PostCodeValidationService {
     }
 
     // Step 2: Check if post code exists in Shepparton/Echuca region
-    const sheppartonResult = await pool.query(
+    const sheppartonResult = await executor.query(
       `SELECT * FROM mealcart_fortnightly_suburbs 
        WHERE post_code = $1 AND is_active = true ${strict ? 'AND lower(btrim(suburb_town))=lower(btrim($2))' : ''}`,
       strict ? [postCode,suburb] : [postCode]
@@ -158,7 +158,7 @@ class PostCodeValidationService {
       console.log(`📍 Post code ${postCode} found in Shepparton/Echuca region (${suburb})`);
       
       // Check if date is in Shepparton/Echuca delivery dates
-      const deliveryDateResult = await pool.query(
+      const deliveryDateResult = await executor.query(
         `SELECT * FROM shepparton_echuca_dates 
          WHERE delivery_date = $1 AND is_active = true`,
         [dateStr]
@@ -179,7 +179,7 @@ class PostCodeValidationService {
       }
 
       // Get next available delivery date
-      const nextDeliveryResult = await pool.query(
+      const nextDeliveryResult = await executor.query(
         `SELECT delivery_date, year, week_number 
          FROM shepparton_echuca_dates 
          WHERE delivery_date > $1 AND is_active = true 
@@ -269,7 +269,7 @@ We'll be happy to check if we can accommodate your delivery needs.`
       console.log(`Post Code: ${row.postCode}, Date: ${row.date}`);
       
       try {
-        const result = await this.validatePostCode(row.postCode, row.date);
+        const result = await this.validatePostCode(row.postCode, row.date, row.suburb);
         console.log(`Result for ${row.postCode}:`, {
           isValid: result.isValid,
           region: result.region,

@@ -22,6 +22,10 @@ router.delete('/db-jobs/:id', authorize('admin'), jobController.deleteJob);
 
 // ===== CREATE JOBS =====
 router.post('/create-job', jobController.createJob);
+// Authenticated, non-writing review endpoints; never fall back to a save endpoint.
+router.post('/review-delivery-manifest', upload.single('file'), require('../services/bulkBookingService').upload(false, true));
+router.post('/review-collection-manifest', upload.single('file'), require('../services/bulkBookingService').upload(true, true));
+
 router.post('/upload-manifest', upload.single('file'), jobController.uploadManifest);
 
 // ===== COLLECTION UPLOAD =====
