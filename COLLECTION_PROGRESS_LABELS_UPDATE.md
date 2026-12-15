@@ -1,0 +1,9 @@
+# Bulk collection progress and combined labels
+
+Deploy the booking backend first, then replace/build the complete customer portal source. No SQL or new dependency is required. Keep production environment values and upload storage unchanged.
+
+Delivery and collection now share BulkUploadProgressModal. Bulk collection opens this viewport-level window when final review validation passes and saving begins. It then shows shipping-label preparation and Download All Labels. A label-layout selector is available before review, and labels can also be downloaded from the success view after closing the popup. A failed PDF download leaves saved collections intact and supports a label-only retry. Server validation failures still restore the original review with corrected pins and fields.
+
+Collection label payloads contain the server-acknowledged DO references/barcodes and an explicit collection source. The existing combined-PDF endpoint now honours that source when loading the authorised booking, so a delivery with the same DO cannot supply the collection's label details. Address/contact data still comes from the database, not the client payload. Existing delivery requests without a source keep their original lookup behaviour. Existing collection barcode/label quantities are preserved; no collection schema or scanning workflow was changed.
+
+Verification: TypeScript, production build, 54 frontend tests and 106 backend tests passed (160 total). New coverage includes collection progress before a pending save resolves, prepared-label counts, combined download and label-only retry, explicit collection source, actual combined PDF bytes for same-DO delivery/collection records, access denial and retained default delivery behaviour. Existing review, coordinate and delivery progress tests still pass. No production booking was created and live-browser acceptance remains to be done.

@@ -39,13 +39,15 @@ const cleanCompanyName = (name) => {
 };
 
 const { find, array, handler } = require('../services/databaseBookingService');
-async function labelBooking(req, reference) {
-  try { return {...await find(req,reference),__kind:'delivery'}; }
-  catch(error) {
-    if(error.status!==404)throw error;
+async function labelBooking(req, reference, source) {
+  if(source!=null&&source!==''&&!['delivery','collection'].includes(source))throw Object.assign(new Error('Invalid booking source'),{status:400});
+  if(source==='collection'){
     const row=await find(req,reference,'collection');
     return {...row,__kind:'collection',delivery_address:row.collection_address,customer_company:row.recipient_company,barcodes:generateBarcodes(row.do_number,1),boxes:1};
   }
+  if(source==='delivery')return {...await find(req,reference),__kind:'delivery'};
+  try { return {...await find(req,reference),__kind:'delivery'}; }
+  catch(error) {if(error.status!==404)throw error;return labelBooking(req,reference,'collection');}
 }
 async function databaseLabels(req) {
   const job = await labelBooking(req, req.body.doNumber);
@@ -200,7 +202,7 @@ exports.generateCombinedLabels = async (req, res) => {
 
     // Process each job
     for (const jobData of jobs) {
-      const stored = await labelBooking(req, jobData.doNumber);
+      const stored = await labelBooking(req, jobData.doNumber, jobData.source);
       const doNumber=stored.do_number,barcodes=array(stored.barcodes);
       if(!barcodes.length) throw Object.assign(new Error('Generate labels for this booking first'),{status:409});
       const customerName=stored.recipient_name||stored.customer_name,address=stored.delivery_address,
@@ -275,7 +277,7 @@ exports.generateCombinedLabels = async (req, res) => {
 
   } catch (error) {
     console.error('❌ Error generating combined labels:', error);
-    res.status(500).json({
+    res.status(error.status||500).json({
       error: 'Failed to generate combined labels',
       details: error.message
     });
