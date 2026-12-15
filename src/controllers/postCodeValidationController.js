@@ -152,9 +152,9 @@ exports.getPostCodesByRegion = async (req, res) => {
     let params = [];
 
     if (region === 'weekly') {
-      query = 'SELECT post_code, suburb_town, run, mon, tue, wed, thu, fri, sat, sun FROM postcode_schedules ORDER BY post_code';
+      query = 'SELECT post_code, suburb_town, run, mon, tue, wed, thu, fri, sat, sun FROM mealcart_postcode_suburbs ORDER BY post_code';
     } else if (region === 'fortnightly') {
-      query = 'SELECT post_code, suburb_town, run FROM shepparton_echuca_postcodes WHERE is_active = true ORDER BY post_code';
+      query = 'SELECT post_code, suburb_town, run FROM mealcart_fortnightly_suburbs WHERE is_active = true ORDER BY post_code';
     } else {
       return res.status(400).json({ error: 'Invalid region. Use "weekly" or "fortnightly"' });
     }

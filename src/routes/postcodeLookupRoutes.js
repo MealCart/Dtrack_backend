@@ -7,10 +7,11 @@ const postcodeLookupController = require('../controllers/postcodeLookupControlle
 // These routes should be accessible without a token
 
 // Get delivery schedule for a postcode (shows all suburbs and delivery days)
+router.get('/lookup/search', postcodeLookupController.searchPostcodes);
 router.get('/lookup/:postCode', postcodeLookupController.getPostcodeSchedule);
 
 // Search postcodes for autocomplete
-router.get('/lookup/search', postcodeLookupController.searchPostcodes);
+
 
 // Check if a postcode is deliverable on a specific date
 router.get('/lookup/:postCode/check/:date', postcodeLookupController.checkDeliveryDate);

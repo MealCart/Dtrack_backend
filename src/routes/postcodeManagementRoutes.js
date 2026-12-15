@@ -14,8 +14,10 @@ router.use(authorize('admin'));
 router.get('/postcodes/weekly', postcodeController.getWeeklySchedules);
 router.get('/postcodes/weekly/:postCode', postcodeController.getWeeklySchedule);
 router.post('/postcodes/weekly', postcodeController.createWeeklySchedule);
-router.put('/postcodes/weekly/:postCode', postcodeController.updateWeeklySchedule);
-router.delete('/postcodes/weekly/:postCode', postcodeController.deleteWeeklySchedule);
+router.put('/postcodes/weekly/records/:id', postcodeController.updateWeeklySchedule);
+router.put('/postcodes/weekly/:postCode', postcodeController.retiredWeeklyWrite);
+router.delete('/postcodes/weekly/records/:id', postcodeController.deleteWeeklySchedule);
+router.delete('/postcodes/weekly/:postCode', postcodeController.retiredWeeklyWrite);
 
 // ============================================
 // FORTNIGHTLY POSTCODES ROUTES

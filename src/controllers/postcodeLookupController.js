@@ -33,7 +33,7 @@ exports.getPostcodeSchedule = async (req, res) => {
                 delivery_fri,
                 delivery_sat,
                 delivery_sun
-            FROM meal_cart_delivery
+            FROM mealcart_postcode_lookup
             WHERE post_code = $1
             ORDER BY suburb_town
         `;
@@ -45,20 +45,20 @@ exports.getPostcodeSchedule = async (req, res) => {
         p.post_code,
         p.suburb_town,
         p.run,
-        p.delivery_day,
+        'Wednesday' AS delivery_day,
         (
             SELECT json_agg(
                 json_build_object(
                     'delivery_date', d.delivery_date,
                     'year', d.year,
                     'week_number', d.week_number,
-                    'description', d.description
+                    'description', ''
                 ) ORDER BY d.delivery_date
             )
-            FROM fortnightly_delivery_dates d
-            WHERE d.is_active = true
+            FROM shepparton_echuca_dates d
+            WHERE d.is_active = true AND d.delivery_date >= CURRENT_DATE
         ) AS delivery_dates
-    FROM fortnightly_postcodes p
+    FROM mealcart_fortnightly_suburbs p
     WHERE p.post_code = $1
       AND p.is_active = true
     ORDER BY p.suburb_town
@@ -195,7 +195,7 @@ exports.searchPostcodes = async (req, res) => {
                 suburb_town,
                 region,
                 'weekly' AS schedule_type
-            FROM meal_cart_delivery
+            FROM mealcart_postcode_lookup
             WHERE post_code ILIKE $1
                OR suburb_town ILIKE $2
             ORDER BY post_code
@@ -208,9 +208,9 @@ exports.searchPostcodes = async (req, res) => {
                 post_code,
                 suburb_town,
                 'fortnightly' AS schedule_type
-            FROM shepparton_echuca_postcodes
-            WHERE post_code ILIKE $1
-               OR suburb_town ILIKE $2
+            FROM mealcart_fortnightly_suburbs
+            WHERE (post_code ILIKE $1
+               OR suburb_town ILIKE $2)
               AND is_active = true
             ORDER BY post_code
             LIMIT $3
@@ -296,7 +296,7 @@ exports.checkDeliveryDate = async (req, res) => {
                 suburb_town,
                 region,
                 ${dayColumn} AS is_deliverable
-            FROM meal_cart_delivery
+            FROM mealcart_postcode_lookup
             WHERE post_code = $1
             ORDER BY suburb_town
         `;
@@ -343,7 +343,7 @@ exports.checkDeliveryDate = async (req, res) => {
                 p.post_code,
                 p.suburb_town,
                 d.delivery_date
-            FROM shepparton_echuca_postcodes p
+            FROM mealcart_fortnightly_suburbs p
             CROSS JOIN shepparton_echuca_dates d
             WHERE p.post_code = $1
               AND p.is_active = true
@@ -373,7 +373,7 @@ exports.checkDeliveryDate = async (req, res) => {
         // ===== CHECK IF POSTCODE EXISTS IN FORTNIGHTLY (BUT NOT ON THIS DATE) =====
         const existsFortnightly = await pool.query(
             `SELECT post_code, suburb_town
-             FROM shepparton_echuca_postcodes
+             FROM mealcart_fortnightly_suburbs
              WHERE post_code = $1
                AND is_active = true
              ORDER BY suburb_town`,
@@ -451,7 +451,7 @@ exports.getSuburbs = async (req, res) => {
                 delivery_fri,
                 delivery_sat,
                 delivery_sun
-            FROM meal_cart_delivery
+            FROM mealcart_postcode_lookup
             WHERE post_code = $1
             ORDER BY suburb_town
         `;
@@ -462,7 +462,7 @@ exports.getSuburbs = async (req, res) => {
             SELECT 
                 suburb_town,
                 run
-            FROM shepparton_echuca_postcodes
+            FROM mealcart_fortnightly_suburbs
             WHERE post_code = $1
               AND is_active = true
             ORDER BY suburb_town
@@ -540,10 +540,9 @@ async function getNextAvailableDay(postCode, currentDate) {
 
     // Get schedule for this postcode
     const result = await pool.query(
-        `SELECT delivery_mon, delivery_tue, delivery_wed, delivery_thu, delivery_fri, delivery_sat, delivery_sun
-         FROM meal_cart_delivery
-         WHERE post_code = $1
-         LIMIT 1`,
+        `SELECT bool_or(delivery_mon) AS delivery_mon, bool_or(delivery_tue) AS delivery_tue, bool_or(delivery_wed) AS delivery_wed, bool_or(delivery_thu) AS delivery_thu, bool_or(delivery_fri) AS delivery_fri, bool_or(delivery_sat) AS delivery_sat, bool_or(delivery_sun) AS delivery_sun
+         FROM mealcart_postcode_lookup
+         WHERE post_code = $1 GROUP BY post_code`,
         [postCode]
     );
 

@@ -62,7 +62,7 @@ class PostCodeValidationService {
 
     // Step 1: Check if post code exists in main schedule
     const mainScheduleResult = await pool.query(
-      `SELECT * FROM postcode_schedules WHERE post_code = $1`,
+      `SELECT post_code,string_agg(suburb_town, ', ' ORDER BY suburb_town) AS suburb_town,string_agg(DISTINCT run, ', ') AS run,bool_or(mon) AS mon,bool_or(tue) AS tue,bool_or(wed) AS wed,bool_or(thu) AS thu,bool_or(fri) AS fri,bool_or(sat) AS sat,bool_or(sun) AS sun FROM mealcart_postcode_suburbs WHERE post_code = $1 GROUP BY post_code`,
       [postCode]
     );
 
@@ -145,7 +145,7 @@ class PostCodeValidationService {
 
     // Step 2: Check if post code exists in Shepparton/Echuca region
     const sheppartonResult = await pool.query(
-      `SELECT * FROM shepparton_echuca_postcodes 
+      `SELECT * FROM mealcart_fortnightly_suburbs 
        WHERE post_code = $1 AND is_active = true`,
       [postCode]
     );
@@ -310,7 +310,7 @@ We'll be happy to check if we can accommodate your delivery needs.`
 
   static async getPostCodeSchedule(postCode) {
     const mainResult = await pool.query(
-      `SELECT * FROM postcode_schedules WHERE post_code = $1`,
+      `SELECT post_code,string_agg(suburb_town, ', ' ORDER BY suburb_town) AS suburb_town,string_agg(DISTINCT run, ', ') AS run,bool_or(mon) AS mon,bool_or(tue) AS tue,bool_or(wed) AS wed,bool_or(thu) AS thu,bool_or(fri) AS fri,bool_or(sat) AS sat,bool_or(sun) AS sun FROM mealcart_postcode_suburbs WHERE post_code = $1 GROUP BY post_code`,
       [postCode]
     );
 
@@ -331,7 +331,7 @@ We'll be happy to check if we can accommodate your delivery needs.`
     }
 
     const sheppartonResult = await pool.query(
-      `SELECT * FROM shepparton_echuca_postcodes WHERE post_code = $1`,
+      `SELECT * FROM mealcart_fortnightly_suburbs WHERE post_code = $1`,
       [postCode]
     );
 
