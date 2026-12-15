@@ -27,14 +27,17 @@ class PostCodeValidationService {
       const date = new Date(dateStr);
       if (isNaN(date.getTime())) return null;
       return date.toLocaleDateString('en-AU', { 
-        weekday: 'long'
+        weekday: 'long', timeZone:'UTC'
       });
     } catch (e) {
       return null;
     }
   }
 
-  static async validatePostCode(postCode, date) {
+  static async validatePostCode(postCode, date, selectedSuburb) {
+    const strict = selectedSuburb !== undefined;
+    const suburb = typeof selectedSuburb === "string" ? selectedSuburb.trim() : "";
+    if (strict && (!suburb || suburb.length>200 || !/^\d{4}$/.test(String(postCode)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || isNaN(new Date(date).getTime()) || new Date(date).toISOString().slice(0,10)!==date)) return {isValid:false,region:"unknown",postCode,suburb,requestedDate:date,message:"Select a valid postcode, suburb and date."};
     console.log(`🔍 Validating post code: ${postCode} for date: ${date}`);
     
     // Parse the date
@@ -54,16 +57,16 @@ class PostCodeValidationService {
       };
     }
     
-    const dayOfWeek = dateObj.getDay(); // 0=Sunday, 1=Monday, ...
-    const dayName = dateObj.toLocaleDateString('en-AU', { weekday: 'long' });
+    const dayOfWeek = dateObj.getUTCDay(); // 0=Sunday, 1=Monday, ...
+    const dayName = dateObj.toLocaleDateString('en-AU', { weekday: 'long', timeZone:'UTC' });
     const dateStr = dateObj.toISOString().split('T')[0];
     
     console.log(`📅 Date: ${dateStr}, Day: ${dayName} (${dayOfWeek})`);
 
     // Step 1: Check if post code exists in main schedule
     const mainScheduleResult = await pool.query(
-      `SELECT post_code,string_agg(suburb_town, ', ' ORDER BY suburb_town) AS suburb_town,string_agg(DISTINCT run, ', ') AS run,bool_or(mon) AS mon,bool_or(tue) AS tue,bool_or(wed) AS wed,bool_or(thu) AS thu,bool_or(fri) AS fri,bool_or(sat) AS sat,bool_or(sun) AS sun FROM mealcart_postcode_suburbs WHERE post_code = $1 GROUP BY post_code`,
-      [postCode]
+      `SELECT post_code,string_agg(suburb_town, ', ' ORDER BY suburb_town) AS suburb_town,string_agg(DISTINCT run, ', ') AS run,bool_or(mon) AS mon,bool_or(tue) AS tue,bool_or(wed) AS wed,bool_or(thu) AS thu,bool_or(fri) AS fri,bool_or(sat) AS sat,bool_or(sun) AS sun FROM mealcart_postcode_suburbs WHERE post_code = $1 ${strict ? 'AND lower(btrim(suburb_town))=lower(btrim($2))' : ''} GROUP BY post_code`,
+      strict ? [postCode,suburb] : [postCode]
     );
 
     console.log(`📊 Found ${mainScheduleResult.rows.length} records for post code ${postCode}`);
@@ -146,8 +149,8 @@ class PostCodeValidationService {
     // Step 2: Check if post code exists in Shepparton/Echuca region
     const sheppartonResult = await pool.query(
       `SELECT * FROM mealcart_fortnightly_suburbs 
-       WHERE post_code = $1 AND is_active = true`,
-      [postCode]
+       WHERE post_code = $1 AND is_active = true ${strict ? 'AND lower(btrim(suburb_town))=lower(btrim($2))' : ''}`,
+      strict ? [postCode,suburb] : [postCode]
     );
 
     if (sheppartonResult.rows.length > 0) {
@@ -214,6 +217,8 @@ class PostCodeValidationService {
         message: `No upcoming delivery dates found for ${postCode} (${suburb}).`
       };
     }
+
+    if (strict) return {isValid:false,region:"unknown",postCode,suburb,requestedDate:dateStr,requestedDay:dayName,message:"The selected suburb does not belong to the serviced suburbs for this postcode."};
 
     // Step 3: Post code not found in any schedule
     console.log(`❌ Post code ${postCode} not found in any schedule`);

@@ -275,7 +275,7 @@ exports.checkDeliveryDate = async (req, res) => {
 
         // Get day of week from date
         const dateObj = new Date(date);
-        const dayOfWeek = dateObj.toLocaleDateString('en-US', { weekday: 'long' });
+        const dayOfWeek = dateObj.toLocaleDateString('en-US', { weekday: 'long', timeZone:'UTC' });
         const dayMap = {
             'Monday': 'mon',
             'Tuesday': 'tue',
@@ -562,8 +562,8 @@ async function getNextAvailableDay(postCode, currentDate) {
     // Check next 7 days
     for (let i = 1; i <= 7; i++) {
         const checkDate = new Date(dateObj);
-        checkDate.setDate(checkDate.getDate() + i);
-        const dayName = days[checkDate.getDay()];
+        checkDate.setUTCDate(checkDate.getUTCDate() + i);
+        const dayName = days[checkDate.getUTCDay()];
         if (dayMap[dayName]) {
             return dayName;
         }

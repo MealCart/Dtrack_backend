@@ -6,6 +6,7 @@ Object.assign(exports, require('./databaseJobController'));
 exports.createJob = async (req, res) => {
   try {
     const jobData = req.body;
+    if (jobData.validate_suburb === true || jobData.suburb !== undefined) await require('../services/selectedSuburbService').assertSelectedSuburb(jobData, "postal_code", "date");
     try { require('../utils/australianPhone').normalizePhoneFields(jobData); } catch (error) { return res.status(400).json({ error: error.message }); }
     const customer = await require('../services/bookingCustomerService').resolveCustomer(req);
     for (const field of ['do_number', 'address', 'deliver_to']) {

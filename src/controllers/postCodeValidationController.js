@@ -7,7 +7,8 @@ const PostCodeValidationService = require('../services/postCodeValidationService
  */
 exports.validatePostCode = async (req, res) => {
   try {
-    const { postCode, date } = req.body;
+    const { postCode, date, suburb, requireSuburb } = req.body;
+    if ((requireSuburb || suburb !== undefined) && (typeof suburb !== "string" || !suburb.trim())) return res.status(400).json({error:"Select a suburb for this postcode."});
 
     if (!postCode) {
       return res.status(400).json({ error: 'Post code is required' });
@@ -23,7 +24,7 @@ exports.validatePostCode = async (req, res) => {
       return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
     }
 
-    const result = await PostCodeValidationService.validatePostCode(postCode, date);
+    const result = await PostCodeValidationService.validatePostCode(postCode, date, suburb);
     
     res.json({
       success: true,

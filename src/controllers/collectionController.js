@@ -3,6 +3,7 @@ Object.assign(exports, require('./databaseCollectionController'));
 exports.createCollection = async (req, res) => {
   try {
     const collectionData = req.body;
+    if (collectionData.validate_suburb === true || collectionData.suburb !== undefined) await require('../services/selectedSuburbService').assertSelectedSuburb(collectionData, "postcode", "scheduled_date");
     try { require('../utils/australianPhone').normalizePhoneFields(collectionData); } catch (error) { return res.status(400).json({ error: error.message }); }
     const customer = await require('../services/bookingCustomerService').resolveCustomer(req);
     for (const field of ['do_number', 'collection_address', 'recipient_name']) {
