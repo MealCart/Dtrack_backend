@@ -87,6 +87,7 @@ exports.updateJob=handler(async(req,res)=>{
       values.set('boxes',boxes);
       if(boxes!==row.boxes)values.set('barcodes',JSON.stringify(require('../utils/helpers').generateBarcodes(row.do_number,boxes)));
     }
+    if(row.latitude!=null || row.longitude!=null || row.geocode_status!=null)require('../services/bookingLocationService').invalidateChangedLocation(values,row);
     if(!values.size)throw httpError(400,'No editable fields provided');
     const params=[...values.values(),row.id];const set=[...values.keys()].map((key,i)=>`${key}=$${i+1}`).join(',');
     const table=type==='collection'?'collections':'jobs';

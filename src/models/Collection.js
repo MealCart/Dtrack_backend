@@ -75,15 +75,18 @@ class Collection {
       status, detrack_id, tracking_link, verification_code, source, user_id
     } = collectionData;
 
+    const hasLocation = collectionData.latitude != null && collectionData.longitude != null;
+    const locationColumns = hasLocation ? ', latitude, longitude, geocode_status, geocoded_at, geocoded_address' : '';
+    const locationPlaceholders = hasLocation ? ', $25, $26, $27, $28, $29' : '';
     const query = `
       INSERT INTO collections (
         do_number, recipient_name, recipient_company, collection_address,
         postcode, city, state, country, recipient_phone, special_instructions,
         scheduled_date, time_window, collection_type, group_id, group_name,
         status, detrack_id, tracking_link, verification_code, source, user_id,
-        created_at, updated_at, recipient_email
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
-      RETURNING id, user_id
+        created_at, updated_at, recipient_email${locationColumns}
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24${locationPlaceholders})
+      RETURNING id, user_id${hasLocation ? ', latitude, longitude' : ''}
     `;
     
     const result = await pool.query(query, [
@@ -94,7 +97,8 @@ class Collection {
       source || 'customer', user_id,
       new Date().toISOString(),
       new Date().toISOString(),
-      collectionData.recipient_email ?? null
+      collectionData.recipient_email ?? null,
+      ...(hasLocation ? [collectionData.latitude, collectionData.longitude, 'success', collectionData.geocoded_at, collectionData.geocoded_address] : [])
     ]);
     
     if (result.rows[0]?.id == null) {

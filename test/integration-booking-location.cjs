@@ -1,0 +1,24 @@
+// Optional: npm install --no-save @electric-sql/pglite typescript
+// Run with: node --test test/integration-booking-location.cjs
+// Requires the adjacent Route Planner backend source to exercise its unchanged stops service.
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
+const {PGlite}=require('@electric-sql/pglite');const {parseBookingLocation,addressFor}=require('../src/services/bookingLocationService');
+function model(name,db){const m={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/models',name+'.js'),'utf8'),{module:m,exports:m.exports,require:id=>id==='../config/database'?{pool:db}:require(path.join(__dirname,'../src/models',id)),Date,JSON,Error});return m.exports;}
+test('confirmed pins save atomically and the unchanged Route Planner skips Google on repeated loads; missing pins retain fallback',async()=>{
+ const db=new PGlite();try{
+ const common={id:'serial primary key',user_id:'integer',do_number:'text',postcode:'text',city:'text',state:'text',country:'text',scheduled_date:'date',special_instructions:'text',status:'text',group_id:'text',group_name:'text',detrack_id:'text',source:'text',created_at:'timestamptz',updated_at:'timestamptz',recipient_name:'text',recipient_email:'text',recipient_phone:'text',latitude:'double precision',longitude:'double precision',geocode_status:'text',geocoded_at:'timestamptz',geocoded_address:'text'};
+ const fields={jobs:{...common,customer_name:'text',customer_company:'text',phone:'text',delivery_address:'text',boxes:'integer',weight:'numeric',contents:'text',barcodes:'jsonb',pickup_address:'text',address_1:'text',address_2:'text',delivery_type:'text'},collections:{...common,recipient_company:'text',collection_address:'text',time_window:'text',collection_type:'text',tracking_link:'text',verification_code:'text'}};
+ for(const [table,cols]of Object.entries(fields))await db.exec(`CREATE TABLE ${table} (${Object.entries(cols).map(([n,t])=>n+' '+t).join(',')})`);
+ let inserts=0,updates=0;const pool={query:async(sql,args)=>{if(/^\s*INSERT/.test(sql))inserts++;if(/^\s*UPDATE/.test(sql))updates++;return db.query(sql,args);}};
+ const Job=model('Job',pool),Collection=model('Collection',pool),base={address_1:'12 Main Street',suburb:'Cranbourne',state:'VIC',postal_code:'3977',country:'Australia',require_location_choice:true};base.location_choice={mode:'pin',address:addressFor(base),latitude:-38.099,longitude:145.281,confirmed:true};
+ const pin=parseBookingLocation(base);await Job.create({...pin,do_number:'PIN-J1',user_id:23,customer_name:'Recipient',delivery_address:'12 Main Street, Cranbourne',postcode:'3977',city:'Cranbourne',country:'Australia',scheduled_date:'2026-12-16',status:'pending',boxes:1,barcodes:['PIN-J1-1']});
+ const col={collection_address:'34 Main Street',city:'Cranbourne',postcode:'3977',state:'VIC',country:'Australia',require_location_choice:true};col.location_choice={mode:'pin',address:addressFor(col,true),latitude:-38.101,longitude:145.282,confirmed:true};await Collection.create({...col,...parseBookingLocation(col,true),do_number:'PIN-C1',user_id:23,recipient_name:'Recipient',scheduled_date:'2026-12-16',status:'pending'});
+ assert.equal(inserts,2);assert.equal(updates,0);
+ const stored=(await db.query('SELECT latitude,longitude,geocode_status,geocoded_address FROM jobs')).rows[0];assert.equal(stored.latitude,pin.latitude);assert.equal(stored.geocode_status,'success');
+ let googleCalls=0;const stopsPath=process.env.ROUTE_STOPS_SOURCE||path.join(__dirname,'../../../route-lock/mealcart-router-backend/src/services/stops.service.ts');
+ const source=fs.readFileSync(stopsPath,'utf8'),m={exports:{}};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:m,exports:m.exports,require:id=>id.includes('pool')?{pool}:id.includes('logger')?{logger:{info(){},warn(){}}}:id.includes('geocode.service')?{geocodeBatch:async items=>{googleCalls+=items.length;return new Map(items.map((_,i)=>[i,{lat:-38.12,lng:145.3,matchedAddress:'Fallback result'}]));}}:{ApiError:Error},Map,Promise});
+ const first=await m.exports.listStopsForDate('2026-12-16');assert.equal(first.length,2);assert.equal(first.find(s=>s.source==='job').lat,pin.latitude);await m.exports.listStopsForDate('2026-12-16');assert.equal(googleCalls,0);
+ await Job.create({do_number:'LEGACY-J2',user_id:23,delivery_address:'99 Main Street',postcode:'3977',scheduled_date:'2026-12-16',barcodes:[],boxes:1});await m.exports.listStopsForDate('2026-12-16');assert.equal(googleCalls,1);await m.exports.listStopsForDate('2026-12-16');assert.equal(googleCalls,1);
+ assert.equal((await db.query("SELECT latitude FROM jobs WHERE do_number='PIN-J1'")).rows[0].latitude,pin.latitude);
+ }finally{await db.close();}
+});

@@ -5,6 +5,8 @@ exports.createCollection = async (req, res) => {
     const collectionData = req.body;
     if (collectionData.validate_suburb === true || collectionData.suburb !== undefined) await require('../services/selectedSuburbService').assertSelectedSuburb(collectionData, "postcode", "scheduled_date");
     try { require('../utils/australianPhone').normalizePhoneFields(collectionData); } catch (error) { return res.status(400).json({ error: error.message }); }
+    const bookingLocation = (collectionData.require_location_choice || collectionData.location_choice !== undefined)
+      ? require('../services/bookingLocationService').parseBookingLocation(collectionData, true) : null;
     const customer = await require('../services/bookingCustomerService').resolveCustomer(req);
     for (const field of ['do_number', 'collection_address', 'recipient_name']) {
       if (!collectionData[field]) return res.status(400).json({ error: `Missing required field: ${field}` });
@@ -12,6 +14,7 @@ exports.createCollection = async (req, res) => {
     if (await Collection.checkDoNumberExists(collectionData.do_number)) return res.status(409).json({ error: 'DO number already exists' });
     
     const createPayload = {
+        ...(bookingLocation || {}),
         do_number: collectionData.do_number,
         recipient_name: collectionData.recipient_name,
         recipient_company: collectionData.recipient_company || '',

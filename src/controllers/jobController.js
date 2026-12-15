@@ -8,6 +8,8 @@ exports.createJob = async (req, res) => {
     const jobData = req.body;
     if (jobData.validate_suburb === true || jobData.suburb !== undefined) await require('../services/selectedSuburbService').assertSelectedSuburb(jobData, "postal_code", "date");
     try { require('../utils/australianPhone').normalizePhoneFields(jobData); } catch (error) { return res.status(400).json({ error: error.message }); }
+    const bookingLocation = (jobData.require_location_choice || jobData.location_choice !== undefined)
+      ? require('../services/bookingLocationService').parseBookingLocation(jobData, false) : null;
     const customer = await require('../services/bookingCustomerService').resolveCustomer(req);
     for (const field of ['do_number', 'address', 'deliver_to']) {
       if (!jobData[field]) return res.status(400).json({ error: `Missing required field: ${field}` });
@@ -16,6 +18,7 @@ exports.createJob = async (req, res) => {
     const totalBoxes = jobData.boxes || jobData.cartons || 1;
     const barcodes = generateBarcodes(jobData.do_number, totalBoxes);
     const createPayload = {
+        ...(bookingLocation || {}),
         delivery_type: require('../utils/bookingType')(jobData.delivery_type, 'Home Delivery'),
         do_number: jobData.do_number,
         customer_name: jobData.customer_name || jobData.deliver_to || '',
